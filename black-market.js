@@ -6,6 +6,7 @@ const REQUEST_LIMIT = 1200;
 const TITLE_LIMIT = 120;
 const NOTE_LIMIT = 800;
 const GAME_LOSS_TRIBUTE_LEVEL = 10;
+const MAX_TRIBUTE_LEVEL = 11;
 const CATEGORIES = new Set(['DESIGN', 'WRITING', 'TECH', 'RESEARCH', 'CUSTOM']);
 const PACT_STATES = new Set([
   'SUBMITTED', 'COUNTEROFFERED', 'APPROVED_PENDING_TRIBUTE', 'DEBT_WAIVED',
@@ -43,7 +44,7 @@ function normalizePact(raw) {
     verdictComment: cleanText(raw?.verdictComment, NOTE_LIMIT),
     tributeSource: gameLoss ? 'GAME_LOSS' : null,
     tributeAttempt: Math.max(0, Math.floor(Number(raw?.tributeAttempt) || 0)),
-    tributeLevel: gameLoss ? GAME_LOSS_TRIBUTE_LEVEL : Math.max(1, Math.min(10, Math.round(Number(raw?.tributeLevel) || 1))),
+    tributeLevel: gameLoss ? GAME_LOSS_TRIBUTE_LEVEL : Math.max(1, Math.min(MAX_TRIBUTE_LEVEL, Math.round(Number(raw?.tributeLevel) || 1))),
     demandedAt: Number(raw?.demandedAt) || null,
     seenAt: Number(raw?.seenAt) || null,
     createdAt: Number(raw?.createdAt) || Date.now(),
@@ -60,11 +61,12 @@ function normalizeState(raw) {
     const pacts = Array.isArray(source.pacts)
       ? source.pacts.map(normalizePact).filter(p => p.playerId === String(playerId)).slice(-100)
       : [];
-    const rememberedLevel = Math.max(0, Math.min(10, Math.round(Number(source.tributeLevel) || 0)));
+    const rememberedLevel = Math.max(0, Math.min(MAX_TRIBUTE_LEVEL, Math.round(Number(source.tributeLevel) || 0)));
     const latestPactLevel = pacts.find(p => p.tributeRequired)?.tributeLevel || 0;
     const latestDemand = pacts.filter(p => p.tributeRequired).sort((a, b) => (b.demandedAt || b.createdAt) - (a.demandedAt || a.createdAt))[0];
     const gameDebt = pacts.some(p => p.tributeSource === 'GAME_LOSS' && ['APPROVED_PENDING_TRIBUTE', 'TRIBUTE_REJECTED', 'TRIBUTE_SUBMITTED'].includes(p.state));
-    byPlayer[String(playerId)] = { pacts, tributeLevel: gameDebt || latestDemand?.tributeSource === 'GAME_LOSS' ? GAME_LOSS_TRIBUTE_LEVEL : rememberedLevel || latestPactLevel || 0 };
+    const ultimateDebt = pacts.some(p => p.tributeLevel === MAX_TRIBUTE_LEVEL && p.tributeRequired && ['APPROVED_PENDING_TRIBUTE', 'TRIBUTE_REJECTED', 'TRIBUTE_SUBMITTED'].includes(p.state));
+    byPlayer[String(playerId)] = { pacts, tributeLevel: ultimateDebt ? MAX_TRIBUTE_LEVEL : gameDebt || latestDemand?.tributeSource === 'GAME_LOSS' ? GAME_LOSS_TRIBUTE_LEVEL : rememberedLevel || latestPactLevel || 0 };
   }
   return { byPlayer };
 }
@@ -96,7 +98,7 @@ function publicPact(pact, host = false) {
 function playerView(state, playerId) {
   const bucket = ensurePlayer(state, playerId);
   const pacts = (bucket?.pacts || []).map(p => publicPact(p, false)).reverse();
-  return { revision: pacts.reduce((max, pact) => Math.max(max, Number(pact.updatedAt) || 0), 0), tributeLevel: Math.max(0, Math.min(10, Number(bucket?.tributeLevel) || 0)), pacts };
+  return { revision: pacts.reduce((max, pact) => Math.max(max, Number(pact.updatedAt) || 0), 0), tributeLevel: Math.max(0, Math.min(MAX_TRIBUTE_LEVEL, Number(bucket?.tributeLevel) || 0)), pacts };
 }
 
 function gmView(state) {
@@ -139,7 +141,7 @@ function createGmTributeDebt(state, player, raw) {
   const bucket = ensurePlayer(state, player?.id);
   if (!bucket) return { error: 'LITTLE HERO NOT FOUND' };
   const reason = cleanText(raw?.reason, REQUEST_LIMIT);
-  const tributeLevel = raw?.tributeSource === 'GAME_LOSS' ? GAME_LOSS_TRIBUTE_LEVEL : Math.max(1, Math.min(10, Math.round(Number(raw?.tributeLevel) || 1)));
+  const tributeLevel = raw?.tributeSource === 'GAME_LOSS' ? GAME_LOSS_TRIBUTE_LEVEL : Math.max(1, Math.min(MAX_TRIBUTE_LEVEL, Math.round(Number(raw?.tributeLevel) || 1)));
   const now = Date.now();
   const pact = normalizePact({
     playerId: String(player.id),
@@ -273,6 +275,7 @@ function judgeTribute(state, pactId, accepted, reason, tributeId, verdictComment
 
 module.exports = {
   GAME_LOSS_TRIBUTE_LEVEL,
+  MAX_TRIBUTE_LEVEL,
   normalizeState,
   playerView,
   gmView,

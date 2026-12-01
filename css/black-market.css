@@ -923,3 +923,15 @@ body:has(#black-market-player-button) #black-market-overlay .bm-ledger{
 .bm-heart-seal { display:flex; align-items:center; gap:10px; margin:10px 0; padding:9px 12px; border:1px solid rgba(204,72,147,.42); background:rgba(69,15,51,.38); color:#ef9cc6; font-size:11px; font-weight:800; letter-spacing:.13em; }
 .bm-heart-seal i { color:#ff4f79; font-size:20px; font-style:normal; text-shadow:0 0 12px #d51b62; }
 @media (max-width:900px) { .bm-heart-exchange { grid-template-columns:64px 1fr; } #bm-heart-petition { grid-column:1/-1; } }
+
+/* 11/10 is a separate ultimate bonus tier; the ordinary scale remains /10. */
+html body #black-market-overlay .bm-tribute-level.is-ultimate,.bm-demand-level.is-ultimate,.bm-player-rating.is-ultimate{border-color:#e7b856;background:radial-gradient(ellipse at top right,rgba(231,184,86,.18),transparent 65%),linear-gradient(135deg,#380610,#16040a);box-shadow:inset 0 0 22px rgba(255,193,73,.1),0 0 24px rgba(194,16,46,.2);color:#ffe4a3}
+html body #black-market-overlay .bm-tribute-level.is-ultimate{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 12px;box-sizing:border-box;max-width:100%;padding:13px 16px}
+html body #black-market-overlay .bm-tribute-level.is-ultimate>span,html body #black-market-overlay .bm-tribute-level.is-ultimate>b,.bm-player-rating.is-ultimate .bm-player-rating-head,.bm-player-rating.is-ultimate .bm-player-rating-head b{color:#ffe4a3}
+html body #black-market-overlay .bm-tribute-level.is-ultimate>b,.bm-player-rating.is-ultimate .bm-player-rating-head b{white-space:nowrap}
+html body #black-market-overlay .bm-tribute-level.is-ultimate .bm-tribute-meter{grid-column:1/-1;display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:4px;width:100%}
+html body #black-market-overlay .bm-tribute-level.is-ultimate .bm-tribute-meter i.is-lit{height:5px;background:linear-gradient(180deg,#ffe6a5,#c59031);border-color:#f2ca79;box-shadow:0 0 9px rgba(242,186,75,.38)}
+.bm-ultimate-badge{grid-column:1/-1;justify-self:start;margin-top:7px;padding:5px 8px;border:1px solid #986828;color:#ffe4a3;background:#2b130b;font:900 10px var(--font-machine,monospace);letter-spacing:.13em}
+.black-market-entry.has-ultimate-tribute{border-color:#e7b856;box-shadow:inset 0 0 24px rgba(231,184,86,.1),0 0 16px rgba(194,16,46,.22)}
+.black-market-entry.has-ultimate-tribute small{color:#ffe4a3}
+.bm-player-rating.is-ultimate .bm-player-rating-scale span.is-lit{border-color:#b98b3c;background:linear-gradient(180deg,#71511e,#2a130b);color:#ffe4a3}

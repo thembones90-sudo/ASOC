@@ -1,0 +1,11 @@
+'use strict';
+const assert=require('assert/strict');const bm=require('../black-market');
+let state=bm.normalizeState({});const hero={id:'ultimate',name:'Ultimate Hero'};
+const pact=bm.createGmTributeDebt(state,hero,{tributeLevel:11,reason:'Ultimate bonus'}).pact;assert.equal(pact.tributeLevel,11);assert.equal(bm.playerView(state,hero.id).tributeLevel,11);assert.equal(bm.gmView(state).pacts[0].tributeLevel,11);
+state=bm.normalizeState(JSON.parse(JSON.stringify(state)));assert.equal(bm.findPact(state,pact.id).tributeLevel,11);assert.equal(bm.playerView(state,hero.id).tributeLevel,11,'11 survives restart');
+assert.ok(bm.submitTribute(state,hero.id,pact.id,'data:image/png;base64,test',true).pact);assert.ok(bm.judgeTribute(state,pact.id,false,'Try again',null).pact);assert.equal(bm.findPact(state,pact.id).tributeLevel,11);assert.ok(bm.submitTribute(state,hero.id,pact.id,'data:image/png;base64,replacement',true).pact);assert.ok(bm.judgeTribute(state,pact.id,true,'','archive').pact);assert.equal(bm.findPact(state,pact.id).state,'FULFILLED');assert.equal(bm.findPact(state,pact.id).tributeLevel,11);
+for(let level=1;level<=10;level++)assert.equal(bm.createGmTributeDebt(state,{id:'normal'+level,name:'Normal'},{tributeLevel:level}).pact.tributeLevel,level);
+const loss=bm.createGmTributeDebt(state,{id:'loss',name:'Loss'},{tributeSource:'GAME_LOSS',tributeLevel:11}).pact;assert.equal(loss.tributeLevel,10,'game losses do not become ultimate');
+const bonus=bm.createGmTributeDebt(state,{id:'loss',name:'Loss'},{tributeLevel:11}).pact;state=bm.normalizeState(state);assert.equal(bm.findPact(state,loss.id).tributeLevel,10);assert.equal(bm.findPact(state,bonus.id).tributeLevel,11);assert.equal(bm.playerView(state,'loss').tributeLevel,11,'manual ultimate debt remains visible alongside game-loss debt');
+assert.equal(bm.createGmTributeDebt(state,{id:'clamp',name:'Clamp'},{tributeLevel:99}).pact.tributeLevel,11);
+console.log('PASS ultimate tribute: explicit 11/10, normal levels preserved, normalization/restart and rejection/replacement/approval retain tier, game losses fixed at 10, maximum 11');

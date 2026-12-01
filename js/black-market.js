@@ -1,6 +1,7 @@
 (function () {
   'use strict';
 
+  const MAX_TRIBUTE_LEVEL = 11;
   const isGM = !!window.App;
   // The player global is window.PlayerApp (see js/player.js). This module reached
   // for window.Player, which has never existed in this codebase, so on the
@@ -69,7 +70,7 @@
           if (!window.AsocRuntime?.acceptRevision?.(isGM ? 'black-market-gm' : 'black-market-player', message.revision) && window.AsocRuntime) return;
           this.pacts = Array.isArray(message.pacts) ? message.pacts : [];
           if (!isGM) {
-            this.tributeLevel = Math.max(0, Math.min(10, Number(message.tributeLevel) || 0));
+            this.tributeLevel = Math.max(0, Math.min(MAX_TRIBUTE_LEVEL, Number(message.tributeLevel) || 0));
             this.heartOfShadow = Math.max(0, Math.floor(Number(message.heartOfShadow) || 0));
           }
           if (isGM) this.targets = Array.isArray(message.targets) ? message.targets : [];
@@ -94,7 +95,7 @@
           return;
         }
         if (!isGM && message?.type === 'blackMarket:tributeDemanded') {
-          this.tributeLevel = Math.max(1, Math.min(10, Number(message.pact?.tributeLevel) || 1));
+          this.tributeLevel = Math.max(1, Math.min(MAX_TRIBUTE_LEVEL, Number(message.pact?.tributeLevel) || 1));
           this.showDemandNotice(message.pact || null);
           if (message.pact?.id) {
             const requestId = `bm-seen-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,8)}`;
@@ -143,13 +144,14 @@
           .filter(p => p.tributeRequired && ['APPROVED_PENDING_TRIBUTE','TRIBUTE_REJECTED','TRIBUTE_SUBMITTED'].includes(p.state))
           .sort((a, b) => (Number(b.demandedAt) || Number(b.updatedAt) || 0) - (Number(a.demandedAt) || Number(a.updatedAt) || 0));
         const activeTribute = unresolvedTributes[0] || null;
-        const activeLevel = activeTribute ? Math.max(1, Math.min(10, Number(activeTribute.tributeLevel) || 1)) : Math.max(0, Math.min(10, Number(this.tributeLevel) || 0));
+        const activeLevel = activeTribute ? Math.max(1, Math.min(MAX_TRIBUTE_LEVEL, Number(activeTribute.tributeLevel) || 1)) : Math.max(0, Math.min(MAX_TRIBUTE_LEVEL, Number(this.tributeLevel) || 0));
         const unseenTributes = unresolvedTributes.filter(p => p.demandedAt && !p.seenAt);
         btn.classList.toggle('has-unseen-tribute', unseenTributes.length > 0);
         btn.classList.toggle('has-tribute-level', activeLevel > 0);
+        btn.classList.toggle('has-ultimate-tribute', activeLevel === 11);
         btn.dataset.tributeLevel = activeLevel ? String(activeLevel) : '';
         const subtitle = btn.querySelector('small');
-        if (subtitle) subtitle.textContent = activeLevel ? `TRIBUTE LEVEL ${activeLevel} / 10` : 'PRIVATE CHANNEL';
+        if (subtitle) subtitle.textContent = activeLevel ? `${activeLevel === 11 ? 'ULTIMATE TRIBUTE' : 'TRIBUTE LEVEL'} ${activeLevel} / 10` : 'PRIVATE CHANNEL';
         btn.setAttribute('aria-label', activeLevel
           ? `Black Market: Blood Tribute level ${activeLevel} of 10${unseenTributes.length ? ', unseen demand' : ''}`
           : 'Open private Black Market channel');
@@ -202,10 +204,10 @@
       const petition = active ? '' : '<form id="bm-petition" class="bm-petition"><label>TITLE<input name="title" maxlength="120" placeholder="Name the favor"></label><label>CATEGORY<select name="category"><option>DESIGN</option><option>WRITING</option><option>TECH</option><option>RESEARCH</option><option>CUSTOM</option></select></label><label>YOUR PETITION<textarea name="request" maxlength="1200" required placeholder="State what you ask of the Shadow Broker."></textarea></label><button type="submit">BIND THE REQUEST</button></form>';
       const heartCount = Math.max(0, Math.floor(Number(this.heartOfShadow) || 0));
       const heartPetition = active ? '' : '<section class="bm-heart-exchange"><div class="bm-heart-relic" aria-hidden="true">♥</div><div class="bm-heart-copy"><small>GM FAVOR CURRENCY // ' + heartCount + ' HELD</small><h3>HEART OF THE SHADOW</h3><p>Offer one Heart directly to the Shadow Broker for a custom skill or personal favor. The Heart remains yours until the Broker accepts.</p></div><form id="bm-heart-petition"><label>REQUEST TYPE<select name="category"><option value="CUSTOM">CUSTOM SKILL</option><option value="CUSTOM">SHADOW BROKER FAVOR</option></select></label><label>NAME THE BARGAIN<input name="title" maxlength="120" required placeholder="Name the skill or favor"></label><label>YOUR TERMS<textarea name="request" maxlength="1200" required placeholder="Describe exactly what you ask for in exchange for one Heart."></textarea></label><button type="submit"' + (heartCount > 0 ? '' : ' disabled') + '>' + (heartCount > 0 ? 'OFFER 1 HEART' : 'NO HEART TO OFFER') + '</button></form></section>';
-      const imposed = Math.max(0, Math.min(10, Number(this.tributeLevel) || 0));
       const imposedPact = this.pacts.find(p => p.tributeRequired && ['APPROVED_PENDING_TRIBUTE','TRIBUTE_REJECTED','TRIBUTE_SUBMITTED'].includes(p.state));
+      const imposed = Math.max(0, Math.min(MAX_TRIBUTE_LEVEL, Number(imposedPact?.tributeLevel ?? this.tributeLevel) || 0));
       const cause = imposedPact?.request ? '<div class="bm-player-cause"><span>CAUSE OF DEBT</span><b>' + this.esc(imposedPact.request) + '</b></div>' : '';
-      const rating = imposed && imposedPact ? '<section class="bm-player-rating"><div class="bm-player-rating-head"><span>BLOOD TRIBUTE RATING</span><b>' + imposed + ' / 10</b></div><div class="bm-player-rating-scale" aria-label="Blood Tribute rating ' + imposed + ' of 10">' + Array.from({length:10}, (_,i) => '<span class="' + (i + 1 <= imposed ? 'is-lit' : '') + (i + 1 === imposed ? ' is-current' : '') + '"><i>' + (i + 1) + '</i></span>').join('') + '</div><small>IMPOSED BY THE SHADOW BROKER</small>' + cause + '</section>' : '';
+      const rating = imposed && imposedPact ? '<section class="bm-player-rating' + (imposed === 11 ? ' is-ultimate' : '') + '"><div class="bm-player-rating-head"><span>' + (imposed === 11 ? 'ULTIMATE BLOOD TRIBUTE' : 'BLOOD TRIBUTE RATING') + '</span><b>' + imposed + ' / 10</b></div><div class="bm-player-rating-scale" aria-label="Blood Tribute rating ' + imposed + ' of 10">' + Array.from({length:10}, (_,i) => '<span class="' + (i + 1 <= imposed ? 'is-lit' : '') + (i + 1 === imposed ? ' is-current' : '') + '"><i>' + (i + 1) + '</i></span>').join('') + '</div>' + (imposed === 11 ? '<strong class="bm-ultimate-badge">ULTIMATE · BONUS TIER · 11 / 10</strong>' : '') + '<small>IMPOSED BY THE SHADOW BROKER</small>' + cause + '</section>' : '';
       return '<div class="bm-intro"><i class="bm-wax" aria-hidden="true"></i><b>PETITION THE BROKER</b><p>This chamber belongs to you alone. No other Little Hero sees what is written here.</p></div>' + rating + heartPetition + petition + '<h3>LEDGER OF PACTS</h3><div class="bm-ledger">' + ledger + '</div>';
     },
     renderGm() {
@@ -216,16 +218,16 @@
       const history = this.pacts.filter(p => ['FULFILLED','DENIED','BROKEN'].includes(p.state) && p.tributeRequired);
       const targets = Array.isArray(this.targets) ? this.targets : [];
       const playerOptions = targets.map(player => '<option value="' + this.esc(player.id) + '">' + this.esc(player.name || 'LITTLE HERO') + ' // ' + Math.max(0, Math.floor(Number(player.heartOfShadow) || 0)) + ' HOS' + (player.connected ? ' // ONLINE' : ' // OFFLINE') + '</option>').join('');
-      const levelOptions = Array.from({length:10}, (_,i) => '<option value="' + (i+1) + '">LEVEL ' + (i+1) + '</option>').join('');
+      const levelOptions = Array.from({length:MAX_TRIBUTE_LEVEL}, (_,i) => '<option value="' + (i+1) + '">' + (i === 10 ? 'ULTIMATE BLOOD TRIBUTE — 11 / 10 (BONUS)' : 'LEVEL ' + (i+1)) + '</option>').join('');
       const collector = '<form id="bm-demand-tribute" class="bm-demand-tribute"><label>DEBTOR<select name="playerId" required>' + (playerOptions || '<option value="">NO LITTLE HERO ACCOUNTS FOUND</option>') + '</select></label><label>TRIBUTE LEVEL<select name="tributeLevel" required>' + levelOptions + '</select></label><label>CAUSE OF DEBT<input name="reason" maxlength="1200" placeholder="Lost wager, broken pact, failed challenge?"></label><button type="submit"' + (playerOptions ? '' : ' disabled') + '>BLOOD TRIBUTE REQUIRED</button></form>';
       return '<div class="bm-intro"><i class="bm-wax" aria-hidden="true"></i><b>SEALED PETITIONS</b><p>Each chamber terminates here. Nothing below is broadcast to the room.</p></div><h3>CALL A DEBT</h3>' + collector + '<h3>AWAITING JUDGMENT</h3><div class="bm-ledger">' + (pending.map(p => this.card(p, true)).join('') || '<p class="bm-empty">THE MARKET SLEEPS.</p>') + '</div><h3>LEDGER OF PACTS</h3><div class="bm-ledger">' + (rest.map(p => this.card(p, true)).join('') || '<p class="bm-empty">NO OPEN DEBTS.</p>') + '</div><h3>TRIBUTE HISTORY</h3><div class="bm-ledger">' + (history.map(p => this.card(p, true)).join('') || '<p class="bm-empty">NO CLOSED TRIBUTES.</p>') + '</div>';
     },
     card(p, gm) {
       const tributeSource = p.tributeImageUrl || p.tributeImageData || '';
       const image = gm && p.state === 'TRIBUTE_SUBMITTED' && tributeSource ? '<button type="button" class="chat-image-link bm-tribute-image-link" aria-label="Open Blood Tribute image preview"><img class="bm-tribute-preview" src="' + this.esc(tributeSource) + '" alt="Private Blood Tribute"></button>' : '';
-      const tributeLevel = Math.max(1, Math.min(10, Number(p.tributeLevel) || 1));
+      const tributeLevel = Math.max(1, Math.min(MAX_TRIBUTE_LEVEL, Number(p.tributeLevel) || 1));
       const meter = p.tributeRequired ? '<div class="bm-tribute-meter is-level-' + tributeLevel + '" aria-label="Blood Tribute level ' + tributeLevel + ' of 10">' + Array.from({ length: 10 }, (_, i) => '<i class="' + (i < tributeLevel ? 'is-lit' : '') + '"></i>').join('') + '</div>' : '';
-      const level = p.tributeRequired ? '<div class="bm-tribute-level"><span>BLOOD TRIBUTE</span><b>LEVEL ' + tributeLevel + ' / 10</b>' + meter + '</div>' : '';
+      const level = p.tributeRequired ? '<div class="bm-tribute-level' + (tributeLevel === 11 ? ' is-ultimate' : '') + '"><span>' + (tributeLevel === 11 ? 'ULTIMATE BLOOD TRIBUTE' : 'BLOOD TRIBUTE') + '</span><b>' + (tributeLevel === 11 ? '' : 'LEVEL ') + tributeLevel + ' / 10</b>' + meter + (tributeLevel === 11 ? '<strong class="bm-ultimate-badge">ULTIMATE · BONUS TIER</strong>' : '') + '</div>' : '';
       const tracking = gm && p.tributeRequired && p.demandedAt ? '<div class="bm-delivery"><span class="bm-receipt is-sent"><i aria-hidden="true">↗</i><span><b>SENT</b><small>' + this.esc(this.fmtTime(p.demandedAt)) + '</small></span></span><span class="bm-receipt ' + (p.seenAt ? 'is-seen' : 'is-unseen') + '"><i aria-hidden="true">◉</i><span><b>' + (p.seenAt ? 'SEEN' : 'NOT SEEN') + '</b><small>' + (p.seenAt ? this.esc(this.fmtTime(p.seenAt)) : 'Awaiting player receipt') + '</small></span></span></div>' : '';
       const tributeComplete = p.state === 'FULFILLED' && !!p.tributeId;
       const terms = p.terms && !tributeComplete ? '<section class="bm-terms"><div class="bm-terms-title">TERMS OF TRIBUTE</div><blockquote>' + this.esc(p.terms) + '</blockquote></section>' : '';
@@ -263,7 +265,7 @@
         const fd = new FormData(e.currentTarget);
         const playerId = String(fd.get('playerId') || '');
         const reason = String(fd.get('reason') || '').trim();
-        const tributeLevel = Math.max(1, Math.min(10, Number(fd.get('tributeLevel')) || 1));
+        const tributeLevel = Math.max(1, Math.min(MAX_TRIBUTE_LEVEL, Number(fd.get('tributeLevel')) || 1));
         if (!playerId) return this.toast('NO LITTLE HERO SELECTED');
         const requestId = `bm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,10)}`;
         this.send({ type:'blackMarket:gmDemandTribute', playerId, reason, tributeLevel, requestId });
@@ -355,8 +357,8 @@
       const rejected = pact?.state === 'TRIBUTE_REJECTED';
       if (rejected) veil.dataset.rejectedPact = pact.id;
       const reason = this.esc((rejected ? pact.verdictComment || pact.rejectionReason : pact?.request) || 'The Shadow Broker has called your debt.');
-      const level = Math.max(1, Math.min(10, Number(pact?.tributeLevel) || 1));
-      veil.innerHTML = '<section class="bm-demand-notice-card" role="alertdialog" aria-modal="true"><small>BLACK MARKET // DEBT CALLED</small><h2>' + (rejected ? 'PICTURE REJECTED // UPLOAD A NEW ONE' : 'BLOOD TRIBUTE REQUIRED') + '</h2><div class="bm-demand-level">LEVEL ' + level + ' / 10</div><p>' + reason + '</p><b>' + (rejected ? 'A NEW PICTURE IS REQUIRED UNTIL THE BROKER APPROVES IT.' : 'YOUR ACCOUNT HAS COME DUE.') + '</b><button type="button" data-bm-pay-debt>' + (rejected ? 'UPLOAD A NEW PICTURE' : 'ENTER THE BLACK MARKET') + '</button></section>';
+      const level = Math.max(1, Math.min(MAX_TRIBUTE_LEVEL, Number(pact?.tributeLevel) || 1));
+      veil.innerHTML = '<section class="bm-demand-notice-card" role="alertdialog" aria-modal="true"><small>BLACK MARKET // DEBT CALLED</small><h2>' + (rejected ? 'PICTURE REJECTED // UPLOAD A NEW ONE' : 'BLOOD TRIBUTE REQUIRED') + '</h2><div class="bm-demand-level' + (level === 11 ? ' is-ultimate' : '') + '">' + (level === 11 ? 'ULTIMATE BLOOD TRIBUTE · ' : '') + 'LEVEL ' + level + ' / 10</div><p>' + reason + '</p><b>' + (rejected ? 'A NEW PICTURE IS REQUIRED UNTIL THE BROKER APPROVES IT.' : 'YOUR ACCOUNT HAS COME DUE.') + '</b><button type="button" data-bm-pay-debt>' + (rejected ? 'UPLOAD A NEW PICTURE' : 'ENTER THE BLACK MARKET') + '</button></section>';
       veil.querySelector('[data-bm-pay-debt]')?.addEventListener('click', () => { veil.remove(); this.open(); if (rejected) this.offerTribute(pact.id, null); });
       document.body.appendChild(veil);
     },

@@ -212,6 +212,12 @@ async function run() {
     assert.equal(alDebt.request, 'For a brave girl', 'player receives the exact imposed cause of debt');
     assert.ok((gmDemandState.pacts || []).some(p => p.id === alDebt.id), 'the same debt exists in the GM ledger');
 
+    gmMark=gm.mark();const ultimateMark=al.mark();
+    gm.send({type:'blackMarket:gmDemandTribute',playerId:alJoined.playerId,tributeLevel:11,reason:'Ultimate bonus tier',requestId:'ultimate-wire-0001'});
+    await gm.next(m=>m.type==='blackMarket:ack'&&m.requestId==='ultimate-wire-0001','persisted ultimate demand',gmMark);
+    const ultimate=await al.next(m=>m.type==='blackMarket:state'&&m.pacts?.some(p=>p.tributeLevel===11),'player sees ultimate',ultimateMark);assert.equal(ultimate.tributeLevel,11);assert.equal(ultimate.pacts.find(p=>p.tributeLevel===11).request,'Ultimate bonus tier');
+    const forbidden=al.mark();al.send({type:'blackMarket:gmDemandTribute',playerId:alJoined.playerId,tributeLevel:11,requestId:'forged-ultimate-0001'});al.send({type:'blackMarket:sync'});const unchanged=await al.next(m=>m.type==='blackMarket:state','resync after forbidden demand',forbidden);assert.equal(unchanged.pacts.length,ultimate.pacts.length,'player cannot create an ultimate demand');assert.ok(!al.msgs.slice(forbidden).some(m=>m.type==='blackMarket:ack'&&m.requestId==='forged-ultimate-0001'));
+
     console.log('PASS black market tribute wire: petition tribute flow plus GM-imposed debt reaches both Broker and target with the exact tribute level');
   } finally {
     clients.forEach(c => c.close());
