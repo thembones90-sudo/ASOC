@@ -22,7 +22,8 @@
     IN_PROGRESS: 'THE DEBT IS BEING HONORED',
     FULFILLED: 'THE PACT IS FULFILLED',
     DENIED: 'THE PETITION IS DENIED',
-    BROKEN: 'THE PACT IS BROKEN'
+    BROKEN: 'THE PACT IS BROKEN',
+    CANCELLED: 'BLOOD TRIBUTE CANCELLED'
   };
 
   // Tribute bytes travel through the authenticated binary upload route. The
@@ -91,7 +92,14 @@
           }
           if (document.getElementById('black-market-overlay')) this.render();
           this.updateBadge();
-          if (!isGM) this.promptRejectedTribute();
+          if (!isGM) {
+            const cancelled = this.pacts.filter(p => p.state === 'CANCELLED');
+            const notice = document.getElementById('bm-demand-notice');
+            if (cancelled.some(p => p.id === notice?.dataset.pactId)) notice.remove();
+            const consent = document.getElementById('bm-tribute-consent');
+            if (cancelled.some(p => p.id === consent?.dataset.pactId || p.id === this._tributePactId || p.id === this._tributeAwaitingPactId)) { consent?.remove(); this.releaseTribute(); }
+            this.promptRejectedTribute();
+          }
           return;
         }
         if (!isGM && message?.type === 'blackMarket:tributeDemanded') {
@@ -199,7 +207,7 @@
       this.bindActions(body);
     },
     renderPlayer() {
-      const active = this.pacts.find(p => !['FULFILLED','DENIED','BROKEN'].includes(p.state));
+      const active = this.pacts.find(p => !['FULFILLED','DENIED','BROKEN','CANCELLED'].includes(p.state));
       const ledger = this.pacts.map(p => this.card(p, false)).join('') || '<p class="bm-empty">NO PACTS HAVE BEEN WRITTEN.</p>';
       const petition = active ? '' : '<form id="bm-petition" class="bm-petition"><label>TITLE<input name="title" maxlength="120" placeholder="Name the favor"></label><label>CATEGORY<select name="category"><option>DESIGN</option><option>WRITING</option><option>TECH</option><option>RESEARCH</option><option>CUSTOM</option></select></label><label>YOUR PETITION<textarea name="request" maxlength="1200" required placeholder="State what you ask of the Shadow Broker."></textarea></label><button type="submit">BIND THE REQUEST</button></form>';
       const heartCount = Math.max(0, Math.floor(Number(this.heartOfShadow) || 0));
@@ -214,8 +222,8 @@
       const pending = this.pacts.filter(p => ['SUBMITTED','TRIBUTE_SUBMITTED'].includes(p.state));
       // Finished pacts (fulfilled, denied, broken) leave the Shadow Broker's
       // ledger the moment they are judged: only open debts remain.
-      const rest = this.pacts.filter(p => !['SUBMITTED','TRIBUTE_SUBMITTED','FULFILLED','DENIED','BROKEN'].includes(p.state));
-      const history = this.pacts.filter(p => ['FULFILLED','DENIED','BROKEN'].includes(p.state) && p.tributeRequired);
+      const rest = this.pacts.filter(p => !['SUBMITTED','TRIBUTE_SUBMITTED','FULFILLED','DENIED','BROKEN','CANCELLED'].includes(p.state));
+      const history = this.pacts.filter(p => ['FULFILLED','DENIED','BROKEN','CANCELLED'].includes(p.state) && (p.tributeRequired || p.state === 'CANCELLED'));
       const targets = Array.isArray(this.targets) ? this.targets : [];
       const playerOptions = targets.map(player => '<option value="' + this.esc(player.id) + '">' + this.esc(player.name || 'LITTLE HERO') + ' // ' + Math.max(0, Math.floor(Number(player.heartOfShadow) || 0)) + ' HOS' + (player.connected ? ' // ONLINE' : ' // OFFLINE') + '</option>').join('');
       const levelOptions = Array.from({length:MAX_TRIBUTE_LEVEL}, (_,i) => '<option value="' + (i+1) + '">' + (i === 10 ? 'ULTIMATE BLOOD TRIBUTE — 11 / 10 (BONUS)' : 'LEVEL ' + (i+1)) + '</option>').join('');
@@ -226,8 +234,8 @@
       const tributeSource = p.tributeImageUrl || p.tributeImageData || '';
       const image = gm && p.state === 'TRIBUTE_SUBMITTED' && tributeSource ? '<button type="button" class="chat-image-link bm-tribute-image-link" aria-label="Open Blood Tribute image preview"><img class="bm-tribute-preview" src="' + this.esc(tributeSource) + '" alt="Private Blood Tribute"></button>' : '';
       const tributeLevel = Math.max(1, Math.min(MAX_TRIBUTE_LEVEL, Number(p.tributeLevel) || 1));
-      const meter = p.tributeRequired ? '<div class="bm-tribute-meter is-level-' + tributeLevel + '" aria-label="Blood Tribute level ' + tributeLevel + ' of 10">' + Array.from({ length: 10 }, (_, i) => '<i class="' + (i < tributeLevel ? 'is-lit' : '') + '"></i>').join('') + '</div>' : '';
-      const level = p.tributeRequired ? '<div class="bm-tribute-level' + (tributeLevel === 11 ? ' is-ultimate' : '') + '"><span>' + (tributeLevel === 11 ? 'ULTIMATE BLOOD TRIBUTE' : 'BLOOD TRIBUTE') + '</span><b>' + (tributeLevel === 11 ? '' : 'LEVEL ') + tributeLevel + ' / 10</b>' + meter + (tributeLevel === 11 ? '<strong class="bm-ultimate-badge">ULTIMATE · BONUS TIER</strong>' : '') + '</div>' : '';
+      const meter = (p.tributeRequired || p.state === 'CANCELLED') ? '<div class="bm-tribute-meter is-level-' + tributeLevel + '" aria-label="Blood Tribute level ' + tributeLevel + ' of 10">' + Array.from({ length: 10 }, (_, i) => '<i class="' + (i < tributeLevel ? 'is-lit' : '') + '"></i>').join('') + '</div>' : '';
+      const level = (p.tributeRequired || p.state === 'CANCELLED') ? '<div class="bm-tribute-level' + (tributeLevel === 11 ? ' is-ultimate' : '') + '"><span>' + (tributeLevel === 11 ? 'ULTIMATE BLOOD TRIBUTE' : 'BLOOD TRIBUTE') + '</span><b>' + (tributeLevel === 11 ? '' : 'LEVEL ') + tributeLevel + ' / 10</b>' + meter + (tributeLevel === 11 ? '<strong class="bm-ultimate-badge">ULTIMATE · BONUS TIER</strong>' : '') + '</div>' : '';
       const tracking = gm && p.tributeRequired && p.demandedAt ? '<div class="bm-delivery"><span class="bm-receipt is-sent"><i aria-hidden="true">↗</i><span><b>SENT</b><small>' + this.esc(this.fmtTime(p.demandedAt)) + '</small></span></span><span class="bm-receipt ' + (p.seenAt ? 'is-seen' : 'is-unseen') + '"><i aria-hidden="true">◉</i><span><b>' + (p.seenAt ? 'SEEN' : 'NOT SEEN') + '</b><small>' + (p.seenAt ? this.esc(this.fmtTime(p.seenAt)) : 'Awaiting player receipt') + '</small></span></span></div>' : '';
       const tributeComplete = p.state === 'FULFILLED' && !!p.tributeId;
       const terms = p.terms && !tributeComplete ? '<section class="bm-terms"><div class="bm-terms-title">TERMS OF TRIBUTE</div><blockquote>' + this.esc(p.terms) + '</blockquote></section>' : '';
@@ -235,8 +243,8 @@
       const legacyRejection = p.rejectionReason && !p.verdictComment ? '<em>' + this.esc(p.rejectionReason) + '</em>' : '';
       const isHeart = p.paymentKind === 'HEART_OF_SHADOW';
       const heartSeal = isHeart ? '<div class="bm-heart-seal"><i>♥</i><span>' + (p.heartSpentAt ? 'HEART CLAIMED // FAVOR OWED' : '1 HEART OFFERED // NOT YET CLAIMED') + '</span></div>' : '';
-      const closed = ['FULFILLED', 'DENIED', 'BROKEN'].includes(p.state);
-      const title = tributeComplete && p.title === 'BLOOD TRIBUTE REQUIRED' ? 'BLOOD TRIBUTE ACCEPTED' : p.title;
+      const closed = ['FULFILLED', 'DENIED', 'BROKEN', 'CANCELLED'].includes(p.state);
+      const title = p.state === 'CANCELLED' ? 'BLOOD TRIBUTE CANCELLED' : tributeComplete && p.title === 'BLOOD TRIBUTE REQUIRED' ? 'BLOOD TRIBUTE ACCEPTED' : p.title;
       const status = tributeComplete ? 'TRIBUTE ACCEPTED // DEAL COMPLETE' : STATE_LABEL[p.state] || p.state;
       const head = '<div class="bm-pact-head"><div><small>' + this.esc(p.category) + ' // PRIVATE DEAL</small><b>' + this.esc(gm ? p.playerName : title) + '</b>' + (gm ? '<em>' + this.esc(title) + '</em>' : '') + '</div><span>' + this.esc(status) + '</span></div>';
       const request = '<p class="bm-pact-request">' + this.esc(p.request) + '</p>';
@@ -247,9 +255,11 @@
     },
     actions(p, gm) {
       if (gm) {
+        const cancel = '<button type="button" data-act="cancel-tribute">CANCEL TRIBUTE</button>';
+        if (p.tributeRequired && ['APPROVED_PENDING_TRIBUTE','TRIBUTE_REJECTED'].includes(p.state)) return '<div class="bm-actions">' + cancel + '</div>';
         if (p.state === 'SUBMITTED' && p.paymentKind === 'HEART_OF_SHADOW') return '<div class="bm-actions"><button data-act="heart-accept">CLAIM HEART // ACCEPT FAVOR</button><button data-act="deny">REFUSE THE HEART</button></div>';
         if (p.state === 'SUBMITTED') return '<div class="bm-actions"><button data-act="accept">SEAL THE PACT</button><button data-act="waive">WAIVE THE DEBT</button><button data-act="counter">REWRITE THE TERMS</button><button data-act="deny">DENY THE PETITION</button></div>';
-        if (p.state === 'TRIBUTE_SUBMITTED') return '<div class="bm-actions"><button data-act="tribute-accept">ACCEPT BLOOD TRIBUTE</button><button data-act="tribute-reject">REJECT BLOOD TRIBUTE</button></div>';
+        if (p.state === 'TRIBUTE_SUBMITTED') return '<div class="bm-actions"><button data-act="tribute-accept">ACCEPT BLOOD TRIBUTE</button><button data-act="tribute-reject">REJECT BLOOD TRIBUTE</button>' + cancel + '</div>';
         if (p.state === 'OWED') return '<div class="bm-actions"><button data-act="progress">HONOR THE DEBT</button><button data-act="fulfill">FULFILL THE PACT</button><button data-act="break">BREAK THE PACT</button></div>';
         if (p.state === 'IN_PROGRESS') return '<div class="bm-actions"><button data-act="fulfill">FULFILL THE PACT</button><button data-act="break">BREAK THE PACT</button></div>';
         return '';
@@ -283,6 +293,7 @@
       body.querySelectorAll('[data-act]').forEach(btn => btn.addEventListener('click', async () => {
         const pactId = btn.closest('[data-pact]')?.dataset.pact;
         const act = btn.dataset.act;
+        if (act === 'cancel-tribute' && isGM) { btn.disabled = true; return this.send({type:'blackMarket:gmDecision',pactId,action:'cancel-tribute',requestId:`bm-cancel-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,8)}`}); }
         if (act === 'accept-counter') return this.send({ type:'blackMarket:acceptCounter', pactId });
         if (act === 'offer-tribute') return this.offerTribute(pactId, btn);
         if (act === 'tribute-accept') {
@@ -353,6 +364,7 @@
       document.getElementById('bm-demand-notice')?.remove();
       const veil = document.createElement('div');
       veil.id = 'bm-demand-notice';
+      veil.dataset.pactId = String(pact?.id || '');
       veil.className = 'bm-demand-notice';
       const rejected = pact?.state === 'TRIBUTE_REJECTED';
       if (rejected) veil.dataset.rejectedPact = pact.id;
@@ -446,6 +458,7 @@
       document.getElementById('bm-tribute-consent')?.remove();
       const veil = document.createElement('div');
       veil.id = 'bm-tribute-consent';
+      veil.dataset.pactId = String(pactId || '');
       veil.className = 'bm-tribute-consent';
       veil.innerHTML = `
         <section class="bm-tribute-consent-card" role="dialog" aria-modal="true" aria-labelledby="bm-tribute-consent-title">

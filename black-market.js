@@ -11,7 +11,7 @@ const CATEGORIES = new Set(['DESIGN', 'WRITING', 'TECH', 'RESEARCH', 'CUSTOM']);
 const PACT_STATES = new Set([
   'SUBMITTED', 'COUNTEROFFERED', 'APPROVED_PENDING_TRIBUTE', 'DEBT_WAIVED',
   'TRIBUTE_SUBMITTED', 'TRIBUTE_REJECTED', 'OWED', 'IN_PROGRESS', 'FULFILLED',
-  'DENIED', 'BROKEN'
+  'DENIED', 'BROKEN', 'CANCELLED'
 ]);
 
 function cleanText(value, max) {
@@ -49,6 +49,7 @@ function normalizePact(raw) {
     seenAt: Number(raw?.seenAt) || null,
     createdAt: Number(raw?.createdAt) || Date.now(),
     updatedAt: approvedTribute ? Math.max(Date.now(), (Number(raw?.updatedAt) || 0) + 1) : Number(raw?.updatedAt) || Date.now(),
+    cancelledAt: Number(raw?.cancelledAt) || null,
     fulfilledAt: Number(raw?.fulfilledAt) || (approvedTribute ? Number(raw?.updatedAt) || Date.now() : null)
   };
 }
@@ -66,7 +67,8 @@ function normalizeState(raw) {
     const latestDemand = pacts.filter(p => p.tributeRequired).sort((a, b) => (b.demandedAt || b.createdAt) - (a.demandedAt || a.createdAt))[0];
     const gameDebt = pacts.some(p => p.tributeSource === 'GAME_LOSS' && ['APPROVED_PENDING_TRIBUTE', 'TRIBUTE_REJECTED', 'TRIBUTE_SUBMITTED'].includes(p.state));
     const ultimateDebt = pacts.some(p => p.tributeLevel === MAX_TRIBUTE_LEVEL && p.tributeRequired && ['APPROVED_PENDING_TRIBUTE', 'TRIBUTE_REJECTED', 'TRIBUTE_SUBMITTED'].includes(p.state));
-    byPlayer[String(playerId)] = { pacts, tributeLevel: ultimateDebt ? MAX_TRIBUTE_LEVEL : gameDebt || latestDemand?.tributeSource === 'GAME_LOSS' ? GAME_LOSS_TRIBUTE_LEVEL : rememberedLevel || latestPactLevel || 0 };
+    const cleared = pacts.some(p => p.state === 'CANCELLED') && !pacts.some(p => p.tributeRequired && ['APPROVED_PENDING_TRIBUTE','TRIBUTE_REJECTED','TRIBUTE_SUBMITTED'].includes(p.state));
+    byPlayer[String(playerId)] = { pacts, tributeLevel: cleared ? 0 : ultimateDebt ? MAX_TRIBUTE_LEVEL : gameDebt || latestDemand?.tributeSource === 'GAME_LOSS' ? GAME_LOSS_TRIBUTE_LEVEL : rememberedLevel || latestPactLevel || 0 };
   }
   return { byPlayer };
 }
@@ -86,7 +88,7 @@ function publicPact(pact, host = false) {
     paymentKind: pact.paymentKind, heartSpentAt: pact.heartSpentAt,
     tributeId: pact.tributeId, rejectionReason: pact.rejectionReason, verdictComment: pact.verdictComment,
     tributeAttempt: pact.tributeAttempt, tributeLevel: pact.tributeLevel, demandedAt: pact.demandedAt, seenAt: pact.seenAt,
-    createdAt: pact.createdAt, updatedAt: pact.updatedAt, fulfilledAt: pact.fulfilledAt
+    createdAt: pact.createdAt, updatedAt: pact.updatedAt, fulfilledAt: pact.fulfilledAt, cancelledAt: pact.cancelledAt
   };
   if (host && pact.state === 'TRIBUTE_SUBMITTED') {
     copy.tributeImageData = pact.tributeImageData;
@@ -111,7 +113,7 @@ function gmView(state) {
 
 function createPetition(state, player, raw) {
   const bucket = ensurePlayer(state, player.id);
-  const active = bucket.pacts.find(p => !['FULFILLED', 'DENIED', 'BROKEN'].includes(p.state));
+  const active = bucket.pacts.find(p => !['FULFILLED', 'DENIED', 'BROKEN', 'CANCELLED'].includes(p.state));
   if (active) return { error: 'ONE PACT ALREADY BINDS YOU' };
   const request = cleanText(raw?.request, REQUEST_LIMIT);
   if (!request) return { error: 'A PETITION REQUIRES WORDS' };
@@ -179,7 +181,22 @@ function gmDecision(state, raw) {
   if (!pact) return { error: 'PACT NOT FOUND' };
   if (pact.state === 'FULFILLED') return { error: 'THIS PACT IS ALREADY COMPLETE' };
   const action = String(raw?.action || '');
+  if (pact.state === 'CANCELLED') return action === 'cancel-tribute' ? { pact } : { error: 'THIS TRIBUTE WAS CANCELLED' };
   const now = Date.now();
+  if (action === 'cancel-tribute') {
+    if (!pact.tributeRequired || !['APPROVED_PENDING_TRIBUTE','TRIBUTE_REJECTED','TRIBUTE_SUBMITTED'].includes(pact.state)) return { error: 'NO OPEN BLOOD TRIBUTE TO CANCEL' };
+    pact.state = 'CANCELLED';
+    pact.tributeRequired = false;
+    pact.tributeImageData = '';
+    pact.tributeImageUrl = '';
+    pact.rejectionReason = '';
+    pact.verdictComment = 'Cancelled by the Shadow Broker.';
+    pact.cancelledAt = pact.updatedAt = now;
+    const bucket = state.byPlayer[pact.playerId];
+    const remaining = bucket.pacts.filter(p => p.tributeRequired && ['APPROVED_PENDING_TRIBUTE','TRIBUTE_REJECTED','TRIBUTE_SUBMITTED'].includes(p.state)).sort((a,b) => (b.demandedAt||b.createdAt)-(a.demandedAt||a.createdAt));
+    bucket.tributeLevel = remaining[0]?.tributeLevel || 0;
+    return { pact };
+  }
   if (pact.paymentKind === 'HEART_OF_SHADOW' && pact.state === 'SUBMITTED' && !['heart-accept', 'deny'].includes(action)) {
     return { error: 'HEART REDEMPTION REQUIRES A DIRECT VERDICT' };
   }
