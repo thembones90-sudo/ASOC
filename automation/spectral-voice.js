@@ -68,6 +68,8 @@ function normalize(value) {
 }
 function take(state,event,{key,now=Date.now(),chatter=false,random=n=>Math.floor(Math.random()*n)}={}) {
  if(!LINES[event])throw Error('Unknown SPECTRA voice event');
+ // Temporarily muted at the GM's request; adjudication still runs normally.
+ if(event==='WRONG'||event==='REPEATED')return null;
  const v=state.voice=normalize(state.voice);
  if(key&&v.keys.includes(key))return null;
  if(chatter&&v.chatterAt&&now-v.chatterAt<12000)return null;
