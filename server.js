@@ -12528,14 +12528,7 @@ function processSpectralAdjudication(room, chatMessage) {
   const judged = applyVerdict(room, chatMessage.id, verdict, result.target, result.target === 'FINAL');
   if (judged.success) {
     if (verdict === 'correct') speakSpectra(room, result.target === 'FINAL' ? 'FINAL' : 'COLUMN', result.target === 'FINAL' ? `${room.boardId}:victory` : chatMessage.id);
-    else {
-      const repeated = room.chat.messages.slice(-100).some(m => {
-        if (m.id === chatMessage.id || m.boardId !== room.boardId || m.playerId !== chatMessage.playerId || m.verdict !== 'wrong') return false;
-        const prior = spectralAdjudicator.inspect({ ...m, verdict: null }, { roomMode: 'battle', boardId: room.boardId, mode: state.mode, solutions: spectralSolutions(room) });
-        return prior.target === result.target && prior.answer?.toLowerCase() === result.answer?.toLowerCase();
-      });
-      speakSpectra(room, repeated ? 'REPEATED' : 'WRONG', chatMessage.id, true);
-    }
+    // Wrong-answer commentary is temporarily muted; verdicts still broadcast.
     broadcastAutomatedVerdict(room, judged, chatMessage.id, result.target);
   }
   if (judged.success && verdict === 'correct' && result.target === 'FINAL' && getHolidayService().allowed(room)) handleGmGameWon(null, room);
