@@ -99,16 +99,12 @@
             const consent = document.getElementById('bm-tribute-consent');
             if (cancelled.some(p => p.id === consent?.dataset.pactId || p.id === this._tributePactId || p.id === this._tributeAwaitingPactId)) { consent?.remove(); this.releaseTribute(); }
             this.promptRejectedTribute();
+            this.promptDemandedTribute();
           }
           return;
         }
         if (!isGM && message?.type === 'blackMarket:tributeDemanded') {
-          this.tributeLevel = Math.max(1, Math.min(MAX_TRIBUTE_LEVEL, Number(message.pact?.tributeLevel) || 1));
-          this.showDemandNotice(message.pact || null);
-          if (message.pact?.id) {
-            const requestId = `bm-seen-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,8)}`;
-            this.send({ type: 'blackMarket:tributeSeen', pactId: message.pact.id, requestId });
-          }
+          this.promptDemandedTribute(message.pact);
           this.send({ type: 'blackMarket:sync' });
           return;
         }
@@ -174,13 +170,6 @@
       }
     },
     open() {
-      if (!isGM) {
-        const unseen = this.pacts.filter(p => p.tributeRequired && p.demandedAt && !p.seenAt && ['APPROVED_PENDING_TRIBUTE','TRIBUTE_REJECTED'].includes(p.state));
-        unseen.forEach(p => {
-          const requestId = `bm-seen-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,8)}`;
-          this.send({ type: 'blackMarket:tributeSeen', pactId: p.id, requestId });
-        });
-      }
       if (!document.getElementById('black-market-overlay')) {
         const overlay = document.createElement('div');
         overlay.id = 'black-market-overlay';
@@ -360,6 +349,17 @@
       this.releaseTribute();
       this.showDemandNotice(pact);
     },
+    _demandPrompts: new Set(),
+    promptDemandedTribute(incoming) {
+      if (document.getElementById('bm-demand-notice') || document.getElementById('bm-tribute-consent') || this._tributeBusy) return;
+      const candidates = incoming ? [incoming] : this.pacts;
+      const pact = candidates.find(p => p?.id && p.tributeRequired && p.demandedAt && !p.seenAt
+        && p.state === 'APPROVED_PENDING_TRIBUTE'
+        && !this._demandPrompts.has(`${p.id}:${p.demandedAt}`));
+      if (!pact) return;
+      this._demandPrompts.add(`${pact.id}:${pact.demandedAt}`);
+      this.showDemandNotice(pact);
+    },
     showDemandNotice(pact) {
       document.getElementById('bm-demand-notice')?.remove();
       const veil = document.createElement('div');
@@ -370,9 +370,18 @@
       if (rejected) veil.dataset.rejectedPact = pact.id;
       const reason = this.esc((rejected ? pact.verdictComment || pact.rejectionReason : pact?.request) || 'The Shadow Broker has called your debt.');
       const level = Math.max(1, Math.min(MAX_TRIBUTE_LEVEL, Number(pact?.tributeLevel) || 1));
-      veil.innerHTML = '<section class="bm-demand-notice-card" role="alertdialog" aria-modal="true"><small>BLACK MARKET // DEBT CALLED</small><h2>' + (rejected ? 'PICTURE REJECTED // UPLOAD A NEW ONE' : 'BLOOD TRIBUTE REQUIRED') + '</h2><div class="bm-demand-level' + (level === 11 ? ' is-ultimate' : '') + '">' + (level === 11 ? 'ULTIMATE BLOOD TRIBUTE · ' : '') + 'LEVEL ' + level + ' / 10</div><p>' + reason + '</p><b>' + (rejected ? 'A NEW PICTURE IS REQUIRED UNTIL THE BROKER APPROVES IT.' : 'YOUR ACCOUNT HAS COME DUE.') + '</b><button type="button" data-bm-pay-debt>' + (rejected ? 'UPLOAD A NEW PICTURE' : 'ENTER THE BLACK MARKET') + '</button></section>';
-      veil.querySelector('[data-bm-pay-debt]')?.addEventListener('click', () => { veil.remove(); this.open(); if (rejected) this.offerTribute(pact.id, null); });
+      veil.innerHTML = '<section class="bm-demand-notice-card" role="alertdialog" aria-modal="true" aria-labelledby="bm-demand-title"><small>PRIVATE REQUEST FROM THE SHADOW BROKER</small><h2 id="bm-demand-title">' + (rejected ? 'PICTURE REJECTED // UPLOAD A NEW ONE' : 'BLOOD TRIBUTE REQUIRED') + '</h2><div class="bm-demand-level' + (level === 11 ? ' is-ultimate' : '') + '">' + (level === 11 ? 'ULTIMATE BLOOD TRIBUTE · ' : '') + 'LEVEL ' + level + ' / 10</div><p>' + reason + '</p><b>' + (rejected ? 'A NEW PICTURE IS REQUIRED UNTIL THE BROKER APPROVES IT.' : 'THE SHADOW BROKER HAS REQUESTED A BLOOD TRIBUTE FROM YOU.') + '</b><button type="button" data-bm-pay-debt>' + (rejected ? 'UPLOAD A NEW PICTURE' : 'ENTER THE BLACK MARKET') + '</button></section>';
+      const action = veil.querySelector('[data-bm-pay-debt]');
+      action?.addEventListener('click', () => {
+        if (pact?.id && pact.demandedAt && !pact.seenAt) {
+          this.send({ type: 'blackMarket:tributeSeen', pactId: pact.id, requestId: `bm-seen-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,8)}` });
+        }
+        veil.remove();
+        this.open();
+        if (rejected) this.offerTribute(pact.id, null);
+      });
       document.body.appendChild(veil);
+      action?.focus();
     },
 
     // One hidden file input, mounted once and reused. A fresh input per click

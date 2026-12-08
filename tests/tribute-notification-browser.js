@@ -1,0 +1,67 @@
+'use strict';
+const assert = require('assert/strict');
+const fs = require('fs'), path = require('path');
+const { chromium } = require('playwright');
+const H = require('./lib/browser-harness');
+(async () => {
+  const server = await H.startServer({ port: 19866 });
+  let browser;
+  try {
+    browser = await chromium.launch({ headless: true });
+    const login = await server.api('POST', '/api/auth/gm/login', { password: 'browser-gm-pass' });
+    const gmContext = await browser.newContext();
+    await gmContext.addInitScript(t => sessionStorage.setItem('asoc_gm_token', t), login.data.token);
+    const gm = await gmContext.newPage();
+    await gm.goto(server.base + '/');
+    await gm.waitForFunction(() => App.roomCode === 'MASTER');
+    const token = await H.heroToken(server, 'Notified Hero');
+    const heroContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    let hero = await H.openHeroPage(heroContext, server, token);
+    const id = await hero.evaluate(() => PlayerApp.playerId);
+    const observer = await H.openHeroPage(await browser.newContext(), server, await H.heroToken(server, 'Private Observer'));
+    const demand = async (level, reason) => {
+      await gm.evaluate(({ id, level, reason }) => App.send({ type: 'blackMarket:gmDemandTribute', playerId: id, tributeLevel: level, reason, requestId: 'notice-test-' + Date.now() }), { id, level, reason });
+      await gm.waitForFunction(reason => BlackMarket.pacts.some(p => p.request === reason), reason);
+      return gm.evaluate(reason => BlackMarket.pacts.find(p => p.request === reason).id, reason);
+    };
+    const first = await demand(8, 'Visible private request');
+    await hero.getByRole('alertdialog', { name: 'BLOOD TRIBUTE REQUIRED' }).waitFor();
+    assert.match(await hero.locator('#bm-demand-notice').textContent(), /Visible private request/);
+    assert.equal(await hero.evaluate(() => document.activeElement.matches('[data-bm-pay-debt]')), true);
+    assert.equal(await gm.evaluate(id => BlackMarket.pacts.find(p => p.id === id).seenAt, first), null, 'delivery does not claim the player acknowledged it');
+    assert.equal(await observer.locator('#bm-demand-notice').count(), 0, 'request remains private');
+    const box = await hero.locator('.bm-demand-notice-card').boundingBox();
+    assert.ok(box.x >= 0 && box.x + box.width <= 391, 'notification fits mobile');
+    await hero.evaluate(() => { window.noticeNode = document.getElementById('bm-demand-notice'); BlackMarket.send({ type: 'blackMarket:sync' }); });
+    await hero.waitForTimeout(200);
+    assert.equal(await hero.evaluate(() => window.noticeNode === document.getElementById('bm-demand-notice')), true, 'duplicate sync preserves the notification');
+    const shots = path.join(H.ROOT, '.scratch', 'tribute-notification');
+    fs.mkdirSync(shots, { recursive: true });
+    await hero.screenshot({ path: path.join(shots, 'mobile.png') });
+    await hero.locator('[data-bm-pay-debt]').click();
+    await gm.waitForFunction(id => !!BlackMarket.pacts.find(p => p.id === id).seenAt, first);
+    await hero.reload();
+    await hero.waitForFunction(() => BlackMarket.pacts.length > 0);
+    assert.equal(await hero.locator('#bm-demand-notice').count(), 0, 'acknowledged demand does not reopen after reload');
+    await hero.close();
+    const second = await demand(11, 'Requested while offline');
+    hero = await H.openHeroPage(heroContext, server, token);
+    await hero.locator('#bm-demand-notice').waitFor();
+    assert.match(await hero.locator('#bm-demand-notice').textContent(), /Requested while offline/);
+    assert.match(await hero.locator('.bm-demand-level').textContent(), /11 \/ 10/);
+    await hero.reload();
+    await hero.locator('#bm-demand-notice').waitFor();
+    assert.equal(await gm.evaluate(id => BlackMarket.pacts.find(p => p.id === id).seenAt, second), null, 'unacknowledged reload still requires explicit acknowledgment');
+    await gm.evaluate(id => App.send({ type: 'blackMarket:gmDecision', pactId: id, action: 'cancel-tribute', requestId: 'notice-cancel-' + Date.now() }), second);
+    await hero.locator('#bm-demand-notice').waitFor({ state: 'detached' });
+    await hero.reload();
+    await hero.waitForFunction(id => BlackMarket.pacts.some(p => p.id === id && p.state === 'CANCELLED'), second);
+    assert.equal(await hero.locator('#bm-demand-notice').count(), 0, 'cancelled demand stays dismissed');
+    assert.deepEqual(hero.pageErrors, []);
+    assert.deepEqual(observer.pageErrors, []);
+    console.log('PASS tribute notifications: visible online and offline delivery, explicit acknowledgment, duplicate suppression, privacy, mobile, reload and cancellation');
+  } finally {
+    await browser?.close();
+    await server.stop();
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });
